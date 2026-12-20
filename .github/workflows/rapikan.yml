@@ -1,0 +1,30 @@
+name: Rapikan Struktur
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rapikan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pindahkan file ke folder yang benar
+        run: |
+          set -e
+          mkdir -p scanner telegram_bot storage tests
+          mv_to() { d="$1"; shift; for f in "$@"; do if [ -f "$f.py" ]; then git mv "$f.py" "$d/$f.py"; fi; done; }
+          mv_to scanner market_data market_filter structure order_block imbalance smc signal_engine runner models
+          mv_to telegram_bot client handlers keyboards messages
+          mv_to storage state_manager
+          mv_to tests helpers test_config_safety test_market_data test_runner test_signal_engine test_smc test_state test_telegram
+          if [ -f __init__.py ]; then git rm -q -f __init__.py; fi
+          for d in scanner telegram_bot storage tests; do : > "$d/__init__.py"; done
+          git add -A
+          git config user.name "wraith-bot"
+          git config user.email "wraith-bot@users.noreply.github.com"
+          if git diff --cached --quiet; then echo "Tidak ada yang perlu dipindah."; exit 0; fi
+          git commit -q -m "Rapikan struktur folder"
+          git push
