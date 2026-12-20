@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# State lokal / workspace Actions (state asli ada di branch bot-state)
+data/
+state_repo/
+*.corrupt
+
+# Rahasia: JANGAN pernah di-commit
+.env
+*.env
+secrets.*

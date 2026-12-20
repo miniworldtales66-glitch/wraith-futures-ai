@@ -1,0 +1,80 @@
+name: WRAITH FUTURES AI - Scanner
+
+# Jadwal GitHub Actions bersifat "best effort": minimum 5 menit dan sering
+# tertunda saat server GitHub sibuk. Bot BUKAN server yang selalu hidup.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      listen_seconds:
+        description: "Detik tambahan mendengarkan tombol Telegram (0 = tidak)"
+        required: false
+        default: "90"
+
+# Hanya satu eksekusi dalam satu waktu agar state tidak bentrok.
+concurrency:
+  group: wraith-futures-ai
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # menyimpan state ke branch "bot-state"
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Pasang Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Pasang dependensi
+        run: pip install -r requirements.txt
+
+      - name: Siapkan state persisten (branch bot-state)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$REPO_URL" bot-state >/dev/null 2>&1; then
+            git clone --quiet --depth 1 --branch bot-state "$REPO_URL" state_repo
+          else
+            mkdir state_repo
+            git -C state_repo init -q -b bot-state
+            git -C state_repo remote add origin "$REPO_URL"
+          fi
+          git -C state_repo config user.name "wraith-bot"
+          git -C state_repo config user.email "wraith-bot@users.noreply.github.com"
+
+      - name: Jalankan bot (tombol Telegram + scanner)
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ADMIN_IDS: ${{ secrets.TELEGRAM_ADMIN_IDS }}
+          WRAITH_STATE_DIR: state_repo
+          WRAITH_LISTEN_SECONDS: ${{ inputs.listen_seconds || vars.WRAITH_LISTEN_SECONDS || '90' }}
+          WRAITH_SCAN_BUDGET_SECONDS: ${{ vars.WRAITH_SCAN_BUDGET_SECONDS || '150' }}
+        run: python main.py run
+
+      - name: Simpan state (selalu dijalankan)
+        if: always()
+        run: |
+          set -e
+          cd state_repo
+          if [ ! -f state.json ]; then
+            echo "Tidak ada state.json, lewati penyimpanan."
+            exit 0
+          fi
+          # Satu commit yatim per eksekusi agar repository tetap kecil.
+          git checkout -q --orphan snapshot
+          git add state.json
+          git commit -q -m "state $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q --force origin snapshot:bot-state
